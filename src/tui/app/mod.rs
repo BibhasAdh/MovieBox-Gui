@@ -331,6 +331,8 @@ impl App {
             moviebox_enabled: self.state.moviebox_enabled,
             fourkhdhub_enabled: self.state.fourkhdhub_enabled,
             dramachi_enabled: self.state.dramachi_enabled,
+            // Only the desktop app changes this; keep what it saved.
+            youtube_enabled: crate::config::load().youtube_enabled,
             bdix_circleftp_enabled: self.state.bdix_circleftp_enabled,
             bdix_dhakaflix_enabled: self.state.bdix_dhakaflix_enabled,
             bdix_probed: self.state.bdix_probed,

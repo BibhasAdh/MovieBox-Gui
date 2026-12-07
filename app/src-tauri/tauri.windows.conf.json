@@ -1,6 +1,10 @@
 {
   "bundle": {
     "targets": ["nsis"],
-    "resources": { "lib/libmpv-2.dll": "libmpv-2.dll" }
+    "resources": {
+      "lib/libmpv-2.dll": "libmpv-2.dll",
+      "lib/yt-dlp.exe": "yt-dlp.exe",
+      "lib/deno.exe": "deno.exe"
+    }
   }
 }

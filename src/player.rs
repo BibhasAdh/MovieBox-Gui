@@ -481,6 +481,8 @@ pub fn mpv_stream_options(
     ];
     if is_dash_url(url) {
         options.push(("force-seekable", "yes".into()));
+    } else if crate::providers::youtube::is_youtube_url(url) {
+        options.push(("ytdl", "yes".into()));
     } else {
         options.push(("ytdl", "no".into()));
     }

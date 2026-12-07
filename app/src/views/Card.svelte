@@ -2,12 +2,12 @@
   import { poster } from "../lib/api";
   import Icon from "../lib/Icon.svelte";
 
-  let { title, subtitle = "", image, progress = null, rating = null, onclick }:
-    { title: string; subtitle?: string; image: string | null; progress?: number | null; rating?: string | null; onclick: () => void } = $props();
+  let { title, subtitle = "", image, progress = null, rating = null, wide = false, onclick }:
+    { title: string; subtitle?: string; image: string | null; progress?: number | null; rating?: string | null; wide?: boolean; onclick: () => void } = $props();
 </script>
 
 <button class="card" {onclick} {title}>
-  <div class="art">
+  <div class="art" class:wide>
     <span class="fallback">{title}</span>
     {#if image}<img src={poster(image)} alt="" loading="lazy" decoding="async" onerror={(e) => e.currentTarget.remove()} />{/if}
     {#if rating}<span class="score"><Icon name="star" size={11} filled />{rating}</span>{/if}
@@ -28,6 +28,7 @@
   }
   .art { position: relative; aspect-ratio: 2 / 3; background: var(--surface); border-radius: var(--radius); overflow: hidden; }
   .art::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); }
+  .art.wide { aspect-ratio: 16 / 9; }
   .fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; white-space: normal; color: var(--muted); }
   img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 0.25s, filter 0.25s; }
   .hover {

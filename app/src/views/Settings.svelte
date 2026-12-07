@@ -9,6 +9,7 @@
     ["bdix_circleftp_enabled", "CircleFTP (BDIX)"],
     ["bdix_dhakaflix_enabled", "DhakaFlix (BDIX)"],
     ["addons_enabled", "Addons"],
+    ["youtube_enabled", "YouTube"],
   ] as const;
 
   let config = $state<Config | null>(null);

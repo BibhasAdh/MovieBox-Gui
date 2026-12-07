@@ -54,7 +54,7 @@
   const facts = $derived(
     details
       ? ([
-          ["Director", details.director],
+          [target.provider === "youtube" ? "Channel" : "Director", details.director],
           ["Released", details.year],
           ["Runtime", details.duration],
           ["Genres", details.genres.join(", ")],
@@ -169,7 +169,7 @@
       const found = await api.details(target.provider, target.id);
       details = found;
       subjectId = target.id;
-      loadPopular(found);
+      if (target.provider !== "youtube") loadPopular(found);
       favorite = (await api.favorites()).some(
         (f) => f.provider === target.provider && f.subject_id === found.id.value,
       );
@@ -191,9 +191,9 @@
   <button class="back" onclick={back}><Icon name="back" />Back</button>
   {#if details}
     <div class="header">
-      {#if details.poster_url}<img src={poster(details.poster_url)} alt="" />{/if}
+      {#if details.poster_url}<img class:wide={target.provider === "youtube"} src={poster(details.poster_url)} alt="" />{/if}
       <div class="grow">
-        <div class="eyebrow">{isSeries ? "TV series" : "Movie"}</div>
+        <div class="eyebrow">{target.provider === "youtube" ? details.director : isSeries ? "TV series" : "Movie"}</div>
         <h1>{details.title}</h1>
         <div class="meta">
           {#if rating}
@@ -321,12 +321,13 @@
   .header { display: flex; gap: 36px; margin-top: 28px; }
   .header img { width: 230px; aspect-ratio: 2 / 3; object-fit: cover; align-self: flex-start; border-radius: var(--radius); box-shadow: 0 24px 60px #000a; }
   h1 { font-size: clamp(32px, 4vw, 52px); line-height: 1.1; margin: 8px 0 12px; }
+  .header img.wide { width: 340px; aspect-ratio: 16 / 9; }
   .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: #ffffffc4; }
   .rating { display: inline-flex; align-items: center; gap: 6px; color: var(--star); font-size: 17px; }
   .rating b { color: #fff; }
   .rating small { color: var(--muted); font-size: 12px; margin-left: -3px; }
   .genre { font-size: 12px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 99px; }
-  .about { max-width: 72ch; font-size: 15px; color: #ffffffd0; user-select: text; }
+  .about { white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 6; line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; max-width: 72ch; font-size: 15px; color: #ffffffd0; user-select: text; }
   .header .row { margin-top: 22px; }
   .source, .dub { height: 52px; }
   .source { width: 300px; max-width: 100%; text-overflow: ellipsis; }

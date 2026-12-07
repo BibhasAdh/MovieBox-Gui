@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
-export type Provider = "moviebox" | "fourkhdhub" | "dramachi" | "bdix_circleftp" | "bdix_dhakaflix" | "addons";
+export type Provider = "moviebox" | "fourkhdhub" | "dramachi" | "bdix_circleftp" | "bdix_dhakaflix" | "addons" | "youtube";
 
 export interface MediaId { provider: Provider; value: string }
 export interface CatalogItem {

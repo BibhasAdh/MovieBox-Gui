@@ -14,6 +14,28 @@ use tauri::{Emitter, Manager, WindowEvent};
 
 use crate::state::AppState;
 
+/// Puts the bundled yt-dlp and Deno first on `PATH`, where the player, the
+/// downloader and yt-dlp itself look for them.
+fn use_bundled_tools() {
+    let mut dirs = Vec::new();
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(std::path::PathBuf::from))
+    {
+        dirs.push(dir);
+    }
+    if cfg!(debug_assertions) {
+        dirs.push(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("lib"));
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path));
+    }
+    if let Ok(joined) = std::env::join_paths(dirs) {
+        // SAFETY: called first thing in `main`, before any other thread exists.
+        unsafe { std::env::set_var("PATH", joined) };
+    }
+}
+
 /// `proxy::spawn_sidecar` re-runs this executable with these arguments.
 fn run_proxy_if_requested() -> bool {
     let args: Vec<String> = std::env::args().collect();
@@ -70,6 +92,7 @@ async fn poster(app: tauri::AppHandle, path: String, width: u32) -> Option<Vec<u
 }
 
 fn main() {
+    use_bundled_tools();
     if run_proxy_if_requested() {
         return;
     }

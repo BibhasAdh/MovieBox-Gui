@@ -161,6 +161,7 @@ pub fn provider_origin_tag(provider: ProviderKind) -> &'static str {
         ProviderKind::BdixDhakaFlix => "[DhakaFlix]",
         ProviderKind::Addons => "[Addon]",
         ProviderKind::Dramachi => "[Dramachi]",
+        ProviderKind::YouTube => "[YouTube]",
     }
 }
 
@@ -183,6 +184,7 @@ pub fn provider_badge_span<'a>(
             ProviderKind::BdixDhakaFlix => theme.sapphire,
             ProviderKind::Addons => theme.accent,
             ProviderKind::Dramachi => theme.rosewater,
+            ProviderKind::YouTube => theme.accent,
         };
         Span::styled(tag, style)
     }

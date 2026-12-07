@@ -77,6 +77,7 @@ pub async fn episode_streams(
                 ));
             }
         },
+        ProviderKind::YouTube => crate::providers::youtube::releases(subject_id).await?,
         ProviderKind::Dramachi => {
             service
                 .dramachi_client
@@ -144,7 +145,10 @@ pub fn merge_releases(
         let link = item.direct_url().unwrap_or("").to_string();
         let duplicate = merged.iter_mut().find(|existing| {
             let other = existing.direct_url().unwrap_or("");
-            let same_url = if provider == ProviderKind::MovieBox {
+            let same_url = if provider == ProviderKind::YouTube {
+                // Every quality shares the watch page.
+                false
+            } else if provider == ProviderKind::MovieBox {
                 let base = link.split('?').next().unwrap_or("");
                 !base.is_empty()
                     && base == other.split('?').next().unwrap_or("")

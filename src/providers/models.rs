@@ -16,6 +16,9 @@ pub enum ProviderKind {
     Addons,
     #[serde(rename = "dramachi")]
     Dramachi,
+    /// Offered by the desktop app only.
+    #[serde(rename = "youtube")]
+    YouTube,
 }
 
 impl ProviderKind {
@@ -35,6 +38,7 @@ impl ProviderKind {
             Self::BdixDhakaFlix => "bdix_dhakaflix",
             Self::Addons => "addons",
             Self::Dramachi => "dramachi",
+            Self::YouTube => "youtube",
         }
     }
 
@@ -46,6 +50,7 @@ impl ProviderKind {
             Self::BdixDhakaFlix => "DhakaFlix (BDIX)",
             Self::Addons => "Addons",
             Self::Dramachi => "Dramachi",
+            Self::YouTube => "YouTube",
         }
     }
 
@@ -57,6 +62,7 @@ impl ProviderKind {
             "bdix_dhakaflix" | "dhakaflix (bdix)" => Some(Self::BdixDhakaFlix),
             "addons" | "addon" => Some(Self::Addons),
             "dramachi" => Some(Self::Dramachi),
+            "youtube" => Some(Self::YouTube),
             _ => None,
         }
     }
@@ -286,6 +292,7 @@ impl Release {
                 ProviderKind::Addons => "Addon",
                 ProviderKind::Dramachi => "Dramachi",
                 ProviderKind::MovieBox => "Direct",
+                ProviderKind::YouTube => "YouTube",
             })
     }
 

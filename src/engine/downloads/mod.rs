@@ -275,7 +275,9 @@ impl DownloadManager {
             log::warn!("{warning}");
         }
 
-        if crate::player::is_dash_url(&request.url) {
+        if crate::player::is_dash_url(&request.url)
+            || crate::providers::youtube::is_youtube_url(&request.url)
+        {
             self.run_ytdlp(id, &request, &destination, cancel).await
         } else {
             self.run_http(id, &request, &destination, cancel).await
@@ -408,10 +410,10 @@ impl DownloadManager {
         destination: &std::path::Path,
         cancel: Arc<AtomicBool>,
     ) -> Result<bool, String> {
-        let ytdlp =
-            crate::player::find_in_path("yt-dlp").ok_or("Missing yt-dlp for DASH download.")?;
+        let ytdlp = crate::player::find_in_path("yt-dlp")
+            .ok_or("Missing yt-dlp, which this download needs.")?;
         if crate::player::find_in_path("ffmpeg").is_none() {
-            return Err("Missing ffmpeg for DASH stream muxing.".into());
+            return Err("Install ffmpeg to download this: it joins the video and audio.".into());
         }
 
         let mut cmd = tokio::process::Command::new(ytdlp);
@@ -434,10 +436,15 @@ impl DownloadManager {
             .arg(crate::player::ytdlp_format_selector(request.max_height))
             .args(["--newline", "--part", "--force-overwrites"])
             .args(["--concurrent-fragments", "32"])
-            .args(["--http-chunk-size", "95K"])
             .args(["--fragment-retries", "10"])
             .args(["--retries", "5"])
             .args(["--socket-timeout", "30"])
+            // Small chunks suit DASH from MovieBox, but throttle YouTube.
+            .args(if crate::providers::youtube::is_youtube_url(&request.url) {
+                ["--merge-output-format", "mp4"]
+            } else {
+                ["--http-chunk-size", "95K"]
+            })
             .arg("-o")
             .arg(destination)
             .arg(&request.url);

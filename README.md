@@ -14,7 +14,7 @@ MovieBox is a desktop interface for [MovieBox-TUI](https://github.com/mesamirh/M
 
 ## Features
 
-- **Browse and search** across MovieBox, 4KHDHub, Dramachi, BDIX servers, and Stremio addons.
+- **Browse and search** across MovieBox, 4KHDHub, Dramachi, BDIX servers, Stremio addons, and YouTube (search only).
 - **Built-in player** powered by libmpv, with audio and subtitle track selection and resume.
 - **Watch parties:** host or join a room and keep play, pause, and seek in sync.
 - **Downloads** with pause and resume.
@@ -29,7 +29,8 @@ MovieBox is a desktop interface for [MovieBox-TUI](https://github.com/mesamirh/M
 - [Node.js](https://nodejs.org/) with npm
 - [Tauri's system prerequisites](https://tauri.app/start/prerequisites/) for your platform
 - libmpv (see below)
-- `yt-dlp` and `ffmpeg`, only for downloading MovieBox DASH streams
+- `ffmpeg`, only for downloading YouTube videos and MovieBox DASH streams
+- On Windows, [`yt-dlp.exe`](https://github.com/yt-dlp/yt-dlp/releases/latest) and [`deno.exe`](https://github.com/denoland/deno/releases/latest) in `app/src-tauri/lib/`, for YouTube. Elsewhere, install both so they are on `PATH`.
 
 ### libmpv
 
@@ -53,7 +54,7 @@ In Windows PowerShell, use `npm.cmd` if script execution is blocked.
 
 ## Build the Windows installer
 
-With `libmpv-2.dll` in place:
+With `libmpv-2.dll`, `yt-dlp.exe`, and `deno.exe` in place:
 
 ```bash
 cd app
@@ -61,7 +62,7 @@ npm install
 npm run tauri build
 ```
 
-The installer is written to `target/release/bundle/nsis/`. It includes libmpv, so people who install it don't need to set anything up. It is not code-signed, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**.
+The installer is written to `target/release/bundle/nsis/`. It includes libmpv, yt-dlp, and Deno, so people who install it don't need to set anything up. YouTube changes often: if it stops working, update `yt-dlp.exe` and rebuild, or run `yt-dlp -U` in the install folder. It is not code-signed, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**.
 
 ## Watch parties
 

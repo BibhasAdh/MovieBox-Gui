@@ -38,8 +38,9 @@ pub fn providers() -> Vec<ProviderInfo> {
             ProviderKind::Dramachi => config.dramachi_enabled,
             ProviderKind::BdixCircleFtp => config.bdix_circleftp_enabled,
             ProviderKind::BdixDhakaFlix => config.bdix_dhakaflix_enabled,
-            ProviderKind::Addons => false,
+            ProviderKind::Addons | ProviderKind::YouTube => false,
         })
+        .chain(config.youtube_enabled.then_some(ProviderKind::YouTube))
         .chain(config.addons_enabled.then_some(ProviderKind::Addons))
         .map(|id| ProviderInfo {
             id,

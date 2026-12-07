@@ -106,18 +106,19 @@
 
   {#if error}<p class="error">{error}</p>{/if}
 
-  <div class="grid">
+  <div class="grid" class:videos={search.text && provider === "youtube"}>
     {#each grid as item (item.id.provider + item.id.value)}
       <Card
         title={item.title}
-        subtitle={[item.year, item.media_type].filter(Boolean).join(" · ")}
+        subtitle={item.id.provider === "youtube" ? (item.year ?? "") : [item.year, item.media_type].filter(Boolean).join(" · ")}
         image={item.poster_url}
         rating={rating(item.id.value)}
+        wide={item.id.provider === "youtube"}
         onclick={() => open({ provider: item.id.provider, id: item.id.value })}
       />
     {/each}
     {#if loading}
-      {#each { length: 12 } as _}<div class="skeleton"></div>{/each}
+      {#each { length: 12 } as _}<div class="skeleton" class:wide={search.text && provider === "youtube"}></div>{/each}
     {/if}
   </div>
 
@@ -136,5 +137,7 @@
   .skeleton { aspect-ratio: 2 / 3; border-radius: var(--radius); background: var(--surface); animation: pulse 1.4s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: 0.5; } }
   .more { text-align: center; margin: 32px 0 48px; }
+  .videos { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  .skeleton.wide { aspect-ratio: 16 / 9; }
   .below { padding: 8px var(--gutter) 0; }
 </style>

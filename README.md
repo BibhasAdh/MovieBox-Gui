@@ -1,150 +1,120 @@
 <div align="center">
 
-# MovieBox-TUI
+# MovieBox
 
-**Terminal interface to find, download, and stream movies, TV shows, and live TV using local media players.**
+**A minimalist desktop app to find, stream, and download movies, series, and live TV, with a built-in player and watch parties.**
 
-[ English ](README.md) • [ বাংলা ](README_BN.md) • [ हिन्दी ](README_HI.md) • [ Español ](README_ES.md)
-
-[![CI](https://img.shields.io/github/actions/workflow/status/mesamirh/MovieBox-Tui/ci.yml?branch=main&label=CI&logo=github&style=flat)](https://github.com/mesamirh/MovieBox-Tui/actions/workflows/ci.yml)
-[![crates.io](https://img.shields.io/crates/v/moviebox-tui.svg?logo=rust&style=flat)](https://crates.io/crates/moviebox-tui)
 [![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg?style=flat)](#license)
-[![Telegram](https://img.shields.io/badge/Telegram-Channel-2CA5E0?style=flat&logo=telegram&logoColor=white)](https://t.me/getfromme)
+
 </div>
 
-[moviebox-tui-walkthrough.webm](https://github.com/user-attachments/assets/7554a7e5-6ff5-49ec-9d87-f821ea99950e)
+MovieBox is a desktop interface for [MovieBox-TUI](https://github.com/mesamirh/MovieBox-Tui), built with Tauri, Svelte, and libmpv. It shares the same Rust core and content providers.
+
+> **Status:** early. No releases are published yet, so you build it from source. It has only been tested on Windows 11.
+
+## Features
+
+- **Browse and search** across MovieBox, 4KHDHub, Dramachi, BDIX servers, and Stremio addons.
+- **Built-in player** powered by libmpv, with audio and subtitle track selection and resume.
+- **Watch parties:** host or join a room and keep play, pause, and seek in sync.
+- **Downloads** with pause and resume.
+- **Live TV** from M3U playlists.
+- **History and favorites**, stored on your computer.
+
+## Run from source
+
+### Requirements
+
+- [Rust](https://rustup.rs/) (stable)
+- [Node.js](https://nodejs.org/) with npm
+- [Tauri's system prerequisites](https://tauri.app/start/prerequisites/) for your platform
+- libmpv (see below)
+- `yt-dlp` and `ffmpeg`, only for downloading MovieBox DASH streams
+
+### libmpv
+
+| Platform | Setup |
+| :--- | :--- |
+| Windows | Get `libmpv-2.dll` from the `mpv-dev-x86_64` archive of an [mpv Windows build](https://github.com/shinchiro/mpv-winbuild-cmake/releases) and put it in `app/src-tauri/lib/`. |
+| macOS | `brew install mpv` (untested) |
+| Linux | Install your distribution's libmpv package, such as `libmpv2` (untested) |
+
+If the library lives somewhere else, set `MOVIEBOX_LIBMPV` to its full path.
+
+### Start the app
+
+```bash
+cd app
+npm install
+npm run tauri dev
+```
+
+In Windows PowerShell, use `npm.cmd` if script execution is blocked.
+
+## Build the Windows installer
+
+With `libmpv-2.dll` in place:
+
+```bash
+cd app
+npm install
+npm run tauri build
+```
+
+The installer is written to `target/release/bundle/nsis/`. It includes libmpv, so people who install it don't need to set anything up. It is not code-signed, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**.
+
+## Watch parties
+
+1. Open **Watch party**, enter a name, and choose **Create a room**.
+2. Send the room code to your friends. They enter it and choose **Join room**.
+3. Play something. The others are invited to open the same title and pick their own source.
+
+Everyone needs this app. Rooms run over the [Syncplay](https://syncplay.pl/) protocol, using the public server `syncplay.pl:8999` by default; you can enter another server on the same page.
+
+- The server, and anyone with your room code, can see your chosen name and what you are playing. Stream links are not sent.
+- Sources of different lengths may not line up. The app warns you when it sees this.
+- Live TV is not synced.
+
+## Player shortcuts
+
+| Key | Action |
+| :--- | :--- |
+| `Space` | Play or pause |
+| `←` / `→` | Seek 10 seconds |
+| `↑` / `↓` | Volume |
+| `M` | Mute |
+| `F` | Fullscreen |
+| `Esc` | Leave fullscreen |
+
+## Development
+
+```text
+src/              shared Rust core (providers, downloads, history, watch party)
+src/engine/       logic used by the desktop app
+app/src/          Svelte interface
+app/src-tauri/    Tauri backend and libmpv player
+```
+
+```bash
+cargo test                                   # core tests
+cargo clippy --workspace --all-targets
+cargo test --test party_live -- --ignored    # connects to a public Syncplay server
+cd app && npm run check && npm run build
+```
+
+The original terminal interface is still in the repository and runs with `cargo run`. The guides in [`docs/`](docs/) describe that version; the pages on [providers](docs/providers.md) and [Stremio addons](docs/addons-mode.md) are also useful background for the app.
 
 ## Sponsors
 
 Want to feature your brand or product here? Contact [et6253013@gmail.com](mailto:et6253013@gmail.com).
 
-## Features
-
-- **Streaming:** Movies, TV series, anime, Asian dramas, and community Stremio addons across multiple native providers.
-- **Live TV:** M3U playlist import with channel categories, EPG support, and search.
-- **Resolution Picker:** Direct stream quality selection (`4K`, `1080p`, `720p`, `480p`, `Auto`) before playback.
-- **Hardware Players:** Direct launch in `mpv`, `VLC`, or `IINA` with custom auth header and cookie forwarding.
-- **Batch Downloader:** Multi-segment concurrent downloader with HTTP range pause and resume for episodes and full seasons.
-- **Subtitle Picker:** Multi-language subtitle tracks extracted and selectable via an interactive picker before playback or download.
-- **Terminal UI:** Vim navigation, mouse interaction, slash command palette (`/help`, `/settings`), and 9 built-in themes.
-- **Cover Art:** Native Kitty, Sixel, and iTerm2 poster rendering with automatic text fallback.
-- **Resume & Library:** Home deck with continue-watching timestamps, watch history, and favorites stored strictly on local disk. Zero telemetry.
-
-## Prerequisites
-
-- **Media Player:** `mpv`, `VLC`, or `IINA` (macOS) / any external video player (Android).
-- **Posters:** Terminal with Sixel, Kitty, or iTerm2 support (Ghostty, Kitty, WezTerm, iTerm2, foot, Windows Terminal v1.22+).
-- **DASH Downloads:** `yt-dlp` and `ffmpeg` (required only for MovieBox DASH downloads).
-
-## Installation
-
-### macOS & Linux
-
-If you have [Homebrew](https://brew.sh/) on macOS:
-```bash
-brew tap mesamirh/moviebox-tui https://github.com/mesamirh/MovieBox-Tui
-brew install moviebox-tui
-```
-
-> **Note:** If Homebrew prompts for tap verification on initial install, run `brew trust mesamirh/moviebox-tui`.
-
-Direct install via Terminal (macOS & Linux, no package manager needed):
-```bash
-curl -fsSL https://raw.githubusercontent.com/mesamirh/MovieBox-Tui/main/install.sh | bash
-```
-
-### Windows
-
-If you have [Scoop](https://scoop.sh/) (recommended):
-```powershell
-scoop bucket add moviebox https://github.com/mesamirh/MovieBox-Tui
-scoop install moviebox-tui
-```
-
-Direct install via PowerShell (no package manager needed):
-```powershell
-irm https://raw.githubusercontent.com/mesamirh/MovieBox-Tui/main/install.ps1 | iex
-```
-
-> **SmartScreen prompt:** If Windows displays *"Windows protected your PC"*, click **More info** → **Run anyway**.
-
-### Android (Termux)
-```bash
-pkg update && pkg install -y curl tar termux-tools termux-am
-curl -fsSL https://raw.githubusercontent.com/mesamirh/MovieBox-Tui/main/install.sh | bash
-termux-setup-storage
-```
-
-<details>
-<summary><b>Cargo & Source Build</b></summary>
-
-```bash
-cargo install moviebox-tui --locked
-```
-
-From source:
-```bash
-git clone https://github.com/mesamirh/MovieBox-Tui.git
-cd MovieBox-Tui
-cargo build --release --locked
-```
-
-</details>
-
-<details>
-<summary><b>Verify Release Integrity</b></summary>
-
-```bash
-sha256sum -c SHA256SUMS --ignore-missing
-gh attestation verify <archive-file> -R mesamirh/MovieBox-Tui
-```
-
-</details>
-
-<details>
-<summary><b>Uninstall</b></summary>
-
-Re-run install command (`curl ... | bash` or `irm ... | iex`) and select `2) Uninstall`.
-
-Or via package manager:
-```bash
-brew uninstall moviebox-tui     # Homebrew
-scoop uninstall moviebox-tui    # Scoop
-cargo uninstall moviebox-tui    # Cargo
-```
-
-</details>
-
-## Quick Start
-
-```bash
-moviebox-tui
-```
-
-- Type to search, press `Enter` to play.
-- Press `?` for shortcuts, or type `/settings` for preferences.
-
-## Documentation
-
-Full documentation at [**mesamirh.github.io/MovieBox-Tui**](https://mesamirh.github.io/MovieBox-Tui/) or [`docs/`](docs/):
-
-| Guide | Description |
-| :--- | :--- |
-| [Keyboard & Controls](docs/controls.md) | Keybindings, vim navigation, and shortcuts |
-| [Configuration](docs/config.md) | Settings, themes, and environment variables |
-| [Content Providers](docs/providers.md) | Native scrapers (MovieBox, 4KHDHub, Dramachi, BDIX) |
-| [Stremio Addons](docs/addons-mode.md) | Community addon configuration and streaming |
-| [Hardware Players](docs/players.md) | Player detection, launch options, and flags |
-| [Live TV & IPTV](docs/tv-mode.md) | M3U playlist import and channel streaming |
-| [Batch Downloads](docs/downloads.md) | HTTP range engine, pause, and resume |
-
 ## Contributing
 
-Review [CONTRIBUTING.md](CONTRIBUTING.md) before submitting pull requests. Report bugs via [GitHub Issues](https://github.com/mesamirh/MovieBox-Tui/issues).
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Privacy
 
-Zero telemetry, analytics, or user tracking. History, favorites, and config remain local.
+No telemetry, analytics, or tracking. History, favorites, and settings stay on your computer. The app connects to the content providers and addons you use, and to a sync server only while you are in a watch party.
 
 ## License
 
@@ -152,4 +122,4 @@ Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
 
 ## Disclaimer
 
-MovieBox-TUI does not host or store media. It plays publicly available streams. Users must comply with local laws.
+MovieBox does not host or store media. It plays publicly available streams. Users must comply with local laws.

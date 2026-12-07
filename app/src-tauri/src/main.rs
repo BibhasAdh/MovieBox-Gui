@@ -33,7 +33,25 @@ fn run_proxy_if_requested() -> bool {
     true
 }
 
-async fn poster(app: tauri::AppHandle, path: String) -> Option<Vec<u8>> {
+/// Posters arrive at up to several thousand pixels wide, which makes scrolling
+/// stutter, so they are shrunk to the size they are shown at.
+fn shrink(bytes: Vec<u8>, width: u32) -> Vec<u8> {
+    let Ok(picture) = image::load_from_memory(&bytes) else {
+        return bytes;
+    };
+    if picture.width() <= width {
+        return bytes;
+    }
+    let small = picture.thumbnail(width, u32::MAX).to_rgb8();
+    let mut out = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85);
+    match small.write_with_encoder(encoder) {
+        Ok(()) => out,
+        Err(_) => bytes,
+    }
+}
+
+async fn poster(app: tauri::AppHandle, path: String, width: u32) -> Option<Vec<u8>> {
     let url = percent_encoding::percent_decode_str(path.trim_start_matches('/'))
         .decode_utf8()
         .ok()?
@@ -41,10 +59,14 @@ async fn poster(app: tauri::AppHandle, path: String) -> Option<Vec<u8>> {
     if !moviebox_tui::net::is_http_url(&url) {
         return None;
     }
-    app.state::<AppState>()
+    let bytes = app
+        .state::<AppState>()
         .service
         .fetch_poster_bytes(&url)
+        .await?;
+    tauri::async_runtime::spawn_blocking(move || shrink(bytes, width))
         .await
+        .ok()
 }
 
 fn main() {
@@ -59,8 +81,13 @@ fn main() {
         .register_asynchronous_uri_scheme_protocol("poster", |context, request, responder| {
             let app = context.app_handle().clone();
             let path = request.uri().path().to_string();
+            let width = request
+                .uri()
+                .query()
+                .and_then(|q| q.strip_prefix("w=")?.parse().ok())
+                .unwrap_or(400);
             tauri::async_runtime::spawn(async move {
-                let (status, body) = match poster(app, path).await {
+                let (status, body) = match poster(app, path, width).await {
                     Some(bytes) => (200, bytes),
                     None => (404, Vec::new()),
                 };

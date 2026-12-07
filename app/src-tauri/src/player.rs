@@ -26,6 +26,7 @@ pub struct PlayerState {
     pub buffering: bool,
     pub ended: bool,
     pub volume: f64,
+    pub height: u32,
     pub tracks: serde_json::Value,
     pub error: Option<String>,
 }
@@ -221,6 +222,7 @@ fn run(app: &AppHandle, mpv: &Mpv, stop: &AtomicBool, media: &Media) {
             buffering: flag("paused-for-cache"),
             ended: flag("eof-reached"),
             volume: number("volume").unwrap_or(100.0),
+            height: number("height").unwrap_or(0.0) as u32,
             tracks: mpv
                 .get("track-list")
                 .and_then(|json| serde_json::from_str(&json).ok())

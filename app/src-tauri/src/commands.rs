@@ -72,8 +72,8 @@ pub struct Homepage {
 }
 
 #[tauri::command]
-pub async fn homepage(state: State<'_, AppState>, page: usize) -> Result<Homepage> {
-    let (items, metrics) = catalog::homepage(&state.service, "2", page).await?;
+pub async fn homepage(state: State<'_, AppState>, tab: String, page: usize) -> Result<Homepage> {
+    let (items, metrics) = catalog::homepage(&state.service, &tab, page).await?;
     Ok(Homepage { items, metrics })
 }
 

@@ -2,14 +2,15 @@
   import { poster } from "../lib/api";
   import Icon from "../lib/Icon.svelte";
 
-  let { title, subtitle = "", image, progress = null, onclick }:
-    { title: string; subtitle?: string; image: string | null; progress?: number | null; onclick: () => void } = $props();
+  let { title, subtitle = "", image, progress = null, rating = null, onclick }:
+    { title: string; subtitle?: string; image: string | null; progress?: number | null; rating?: string | null; onclick: () => void } = $props();
 </script>
 
 <button class="card" {onclick} {title}>
   <div class="art">
     <span class="fallback">{title}</span>
-    {#if image}<img src={poster(image)} alt="" loading="lazy" onerror={(e) => e.currentTarget.remove()} />{/if}
+    {#if image}<img src={poster(image)} alt="" loading="lazy" decoding="async" onerror={(e) => e.currentTarget.remove()} />{/if}
+    {#if rating}<span class="score"><Icon name="star" size={11} filled />{rating}</span>{/if}
     <span class="hover"><Icon name="play" size={20} filled /></span>
     {#if progress !== null}<span class="bar"><i style:width="{progress}%"></i></span>{/if}
   </div>
@@ -19,6 +20,8 @@
 
 <style>
   .card, .card:hover:not(:disabled) {
+    content-visibility: auto; contain-intrinsic-size: auto 320px;
+    border-radius: var(--radius);
     display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0;
     width: 100%; height: auto; min-width: 0; padding: 0;
     background: transparent; border: 0; text-align: left;
@@ -34,8 +37,11 @@
   }
   .card:hover img, .card:focus-visible img { transform: scale(1.04); filter: brightness(0.6); }
   .card:hover .hover, .card:focus-visible .hover { opacity: 1; }
+  .score { position: absolute; z-index: 1; top: 8px; left: 8px; display: flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 99px; background: #000b; font-size: 12px; }
+  .score :global(svg) { color: var(--star); }
   .bar { position: absolute; z-index: 1; left: 8px; right: 8px; bottom: 8px; height: 3px; border-radius: 3px; background: #ffffff40; }
   .bar i { display: block; height: 100%; border-radius: 3px; background: #fff; }
-  .name { margin-top: 10px; font-weight: 500; }
+  .name { margin-top: 10px; font-weight: 600; }
+  .sub { font-weight: 400; }
   .sub { font-size: 12px; color: var(--muted); text-transform: capitalize; min-height: 18px; }
 </style>

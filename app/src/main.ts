@@ -2,6 +2,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { mount } from "svelte";
 import App from "./App.svelte";
 import Player from "./Player.svelte";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/outfit";
 import "./app.css";
 
 const isPlayer = getCurrentWindow().label === "player";

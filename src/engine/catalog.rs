@@ -20,7 +20,7 @@ pub async fn search(
         })
         .await;
         if let Ok(Some(items)) = cached {
-            return Ok(items);
+            return Ok(unique_results(provider, items));
         }
     }
     let items = service.search_typed(provider, query, page).await?;
@@ -29,7 +29,20 @@ pub async fn search(
     tokio::task::spawn_blocking(move || {
         crate::cache::set_provider_search_cache_typed(provider, &q, page, &to_cache);
     });
-    Ok(items)
+    Ok(unique_results(provider, items))
+}
+
+/// Every result must have its own id. MovieBox repeats one for each season of a
+/// show, and lists dubbed copies separately.
+fn unique_results(provider: ProviderKind, items: Vec<CatalogItem>) -> Vec<CatalogItem> {
+    if provider == ProviderKind::MovieBox {
+        return dedupe_items(items);
+    }
+    let mut seen = std::collections::HashSet::new();
+    items
+        .into_iter()
+        .filter(|item| seen.insert(item.id.value.clone()))
+        .collect()
 }
 
 pub async fn details(

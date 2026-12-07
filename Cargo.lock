@@ -2570,6 +2570,7 @@ name = "moviebox-gui"
 version = "0.1.30"
 dependencies = [
  "futures",
+ "image",
  "libloading 0.8.9",
  "log",
  "moviebox-tui",

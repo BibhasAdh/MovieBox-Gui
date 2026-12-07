@@ -82,16 +82,20 @@ export interface Party {
 }
 
 /** What the details page needs to open a title. */
-export interface Target { provider: Provider; id: string; season?: number; episode?: number }
+export interface Target { provider: Provider; id: string; season?: number; episode?: number; autoplay?: boolean }
 
-export const poster = (url: string) => convertFileSrc(url, "poster");
+/** `width` is the most the image will be shown at, in device pixels. */
+export const poster = (url: string, width = 400) => `${convertFileSrc(url, "poster")}?w=${width}`;
+
+/** MovieBox home feeds. */
+export const feeds = { all: "0", movie: "2", series: "19" };
 
 export const api = {
   providers: () => invoke<{ id: Provider; label: string }[]>("providers"),
   search: (provider: Provider, query: string, page = 1) => invoke<CatalogItem[]>("search", { provider, query, page }),
   suggest: (query: string) => invoke<string[]>("suggest", { query }),
-  homepage: (page: number) =>
-    invoke<{ items: CatalogItem[]; metrics: Record<string, Metrics> }>("homepage", { page }),
+  homepage: (tab: string, page: number) =>
+    invoke<{ items: CatalogItem[]; metrics: Record<string, Metrics> }>("homepage", { tab, page }),
   details: (provider: Provider, id: string) => invoke<Details>("details", { provider, id }),
   streams: (args: {
     provider: Provider;

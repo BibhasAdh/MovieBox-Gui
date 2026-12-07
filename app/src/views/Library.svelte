@@ -69,6 +69,6 @@
 <style>
   .grid { margin-top: 0; }
   .entry { position: relative; min-width: 0; }
-  .remove, .remove:hover:not(:disabled) { position: absolute; z-index: 2; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: 50%; background: #000c; opacity: 0; }
+  .remove, .remove:hover:not(:disabled) { padding: 0; position: absolute; z-index: 2; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: 50%; background: #000c; opacity: 0; }
   .entry:hover .remove, .remove:focus-visible { opacity: 1; }
 </style>

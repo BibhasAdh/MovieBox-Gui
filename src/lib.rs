@@ -1,6 +1,7 @@
 pub mod cache;
 pub mod config;
 pub mod download;
+pub mod engine;
 pub mod favorites;
 pub mod history;
 pub mod logging;
@@ -12,3 +13,4 @@ pub mod proxy;
 pub mod service;
 pub mod tui;
 pub mod updater;
+pub mod util;

@@ -23,3 +23,7 @@ book/
 docs/changelog.md
 docs/contributing.md
 MEMORY.md
+app/node_modules/
+app/dist/
+app/src-tauri/lib/
+app/src-tauri/gen/

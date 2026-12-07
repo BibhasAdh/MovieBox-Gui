@@ -452,6 +452,67 @@ fn android_intent_command(
         })
 }
 
+/// The mpv options that decide how a stream is fetched, buffered and resumed.
+/// Shared by the external mpv command line and the embedded libmpv player.
+pub fn mpv_stream_options(
+    url: &str,
+    headers: &[(String, String)],
+    resume_seconds: Option<u64>,
+    max_height: Option<u64>,
+) -> Vec<(&'static str, String)> {
+    let (max_bytes, back_bytes) =
+        if cfg!(target_os = "android") || crate::config::is_termux_environment() {
+            ("128M", "50M")
+        } else {
+            ("256M", "100M")
+        };
+    let mut options: Vec<(&'static str, String)> = vec![
+        ("hwdec", "auto-safe".into()),
+        ("cache", "yes".into()),
+        ("cache-secs", "120".into()),
+        ("cache-pause", "yes".into()),
+        ("cache-pause-wait", "3".into()),
+        ("cache-pause-initial", "no".into()),
+        ("demuxer-max-bytes", max_bytes.into()),
+        ("demuxer-max-back-bytes", back_bytes.into()),
+        ("demuxer-readahead-secs", "120".into()),
+        ("demuxer-lavf-buffersize", "1048576".into()),
+        ("stream-buffer-size", "4M".into()),
+    ];
+    if is_dash_url(url) {
+        options.push(("force-seekable", "yes".into()));
+    } else {
+        options.push(("ytdl", "no".into()));
+    }
+    options.push((
+        "stream-lavf-o",
+        "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5".into(),
+    ));
+    options.push(("ytdl-format", ytdlp_format_selector(max_height)));
+    if max_height.filter(|&h| h > 0).is_none() {
+        options.push(("hls-bitrate", "max".into()));
+    }
+    if let Some(start) = resume_seconds.filter(|&s| s > 0) {
+        options.push(("start", start.to_string()));
+    }
+    for (name, value) in headers {
+        if name.eq_ignore_ascii_case("user-agent") {
+            options.push(("user-agent", value.clone()));
+        } else if name.eq_ignore_ascii_case("referer") {
+            options.push(("referrer", value.clone()));
+        }
+    }
+    for (name, value) in headers {
+        if !name.eq_ignore_ascii_case("user-agent") && !name.eq_ignore_ascii_case("referer") {
+            options.push(("http-header-fields", format!("{name}: {value}")));
+            options.push((
+                "ytdl-raw-options-append",
+                format!("add-header={name}:{value}"),
+            ));
+        }
+    }
+    options
+}
 #[allow(clippy::too_many_arguments)]
 fn mpv_command(
     url: &str,
@@ -476,46 +537,12 @@ fn mpv_command(
         command.arg(format!("{prefix}autofit={width}x{height}"));
     }
     command.arg(format!("{prefix}geometry=50%:50%"));
-    let is_dash = is_dash_url(url);
-    command.arg(format!("{prefix}hwdec=auto-safe"));
-    command.arg(format!("{prefix}cache=yes"));
-    command.arg(format!("{prefix}cache-secs=120"));
-    command.arg(format!("{prefix}cache-pause=yes"));
-    command.arg(format!("{prefix}cache-pause-wait=3"));
-    command.arg(format!("{prefix}cache-pause-initial=no"));
-    let (max_bytes, back_bytes) =
-        if cfg!(target_os = "android") || crate::config::is_termux_environment() {
-            ("128M", "50M")
-        } else {
-            ("256M", "100M")
-        };
-    command.arg(format!("{prefix}demuxer-max-bytes={max_bytes}"));
-    command.arg(format!("{prefix}demuxer-max-back-bytes={back_bytes}"));
-    command.arg(format!("{prefix}demuxer-readahead-secs=120"));
-    command.arg(format!("{prefix}demuxer-lavf-buffersize=1048576"));
-    command.arg(format!("{prefix}stream-buffer-size=4M"));
-    if is_dash {
-        command.arg(format!("{prefix}force-seekable=yes"));
-    } else {
-        command.arg(format!("{prefix}ytdl=no"));
-    }
-    command.arg(format!(
-        "{prefix}stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5"
-    ));
     if !iina {
         command.arg("--idle=no").arg("--keep-open=no");
     }
-    let format_selector = ytdlp_format_selector(max_height);
-    command.arg(format!("{prefix}ytdl-format={format_selector}"));
-    if max_height.filter(|&h| h > 0).is_none() {
-        command.arg(format!("{prefix}hls-bitrate=max"));
+    for (name, value) in mpv_stream_options(url, headers, resume_seconds, max_height) {
+        command.arg(format!("{prefix}{name}={value}"));
     }
-    if let Some(start) = resume_seconds {
-        if start > 0 {
-            command.arg(format!("{prefix}start={start}"));
-        }
-    }
-
     if let Some((provider, subject_id, season, episode)) = tracker {
         if let Some(script_path) = tracker::ensure_tracker_script() {
             let script_str = normalize_player_path(&script_path.to_string_lossy());
@@ -530,23 +557,6 @@ fn mpv_command(
         }
     }
 
-    if !headers.is_empty() {
-        for (name, value) in headers {
-            if name.eq_ignore_ascii_case("user-agent") {
-                command.arg(format!("{prefix}user-agent={value}"));
-            } else if name.eq_ignore_ascii_case("referer") {
-                command.arg(format!("{prefix}referrer={value}"));
-            }
-        }
-        for (name, value) in headers {
-            if !name.eq_ignore_ascii_case("user-agent") && !name.eq_ignore_ascii_case("referer") {
-                command.arg(format!("{prefix}http-header-fields={name}: {value}"));
-                command.arg(format!(
-                    "{prefix}ytdl-raw-options-append=add-header={name}:{value}"
-                ));
-            }
-        }
-    }
     if let Some(subtitle) = subtitle {
         let opt = if iina {
             "--mpv-sub-files"

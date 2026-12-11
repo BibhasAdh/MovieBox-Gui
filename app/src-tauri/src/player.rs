@@ -153,6 +153,10 @@ pub fn start(
         ("keep-open", "yes".into()),
         ("force-window", "yes".into()),
     ];
+    // Many releases carry several dubs and start on the first one, so ask for English.
+    if media.live.is_some() {
+        options.push(("alang", "eng,en".into()));
+    }
     // Set MOVIEBOX_MPV_LOG to a file path to debug playback problems.
     if let Ok(path) = std::env::var("MOVIEBOX_MPV_LOG") {
         options.push(("log-file", path));

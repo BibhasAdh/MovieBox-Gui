@@ -386,18 +386,35 @@ fn parse_season_episode(value: &str) -> Option<(usize, usize)> {
 }
 
 fn detect_quality(value: &str) -> Option<String> {
-    let lower = value.to_ascii_lowercase();
-    if lower.contains("2160p")
-        || lower.contains("2160")
-        || lower.contains("4k")
-        || lower.contains("uhd")
-    {
+    // The site tags every file "4kHdHub", which says nothing about resolution.
+    let lower = value.to_ascii_lowercase().replace("4khdhub", " ");
+
+    // An explicit resolution wins: "1080p UHD BluRay" and "DS4K 1080p" are 1080p.
+    for (digits, label) in [
+        ("2160", "2160p"),
+        ("1440", "1440p"),
+        ("1080", "1080p"),
+        ("720", "720p"),
+        ("480", "480p"),
+    ] {
+        if lower.contains(digits) {
+            return Some(label.to_string());
+        }
+    }
+
+    // Otherwise fall back to whole-word labels, so "DS4K" or "hdr" don't match.
+    let has = |word: &str| {
+        lower
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|token| token == word)
+    };
+    if has("4k") || has("uhd") {
         Some("2160p".to_string())
-    } else if lower.contains("1080p") || lower.contains("1080") || lower.contains("fhd") {
+    } else if has("fhd") {
         Some("1080p".to_string())
-    } else if lower.contains("720p") || lower.contains("720") || lower.contains("hd") {
+    } else if has("hd") {
         Some("720p".to_string())
-    } else if lower.contains("480p") || lower.contains("480") || lower.contains("sd") {
+    } else if has("sd") {
         Some("480p".to_string())
     } else {
         None
@@ -604,5 +621,46 @@ mod tests {
         assert_eq!(detect_quality("Film.720p.HD.x264").as_deref(), Some("720p"));
         assert_eq!(detect_quality("Old.Show.480p.SD").as_deref(), Some("480p"));
         assert_eq!(detect_quality("Unknown.Release.Title"), None);
+    }
+
+    #[test]
+    fn site_tag_is_not_a_resolution() {
+        use super::detect_quality;
+        // Every file carries the "4kHdHub" tag, whatever its resolution.
+        assert_eq!(
+            detect_quality("Street.Fighter.2026.1080p.iMAX.AMZN.WEB-DL.H.265-4kHdHub.Com.mkv")
+                .as_deref(),
+            Some("1080p")
+        );
+        assert_eq!(
+            detect_quality("Girls.Like.Girls.2026.720p.PCOK.WEB-DL.H.264-4kHdHub.Com.mkv")
+                .as_deref(),
+            Some("720p")
+        );
+        assert_eq!(
+            detect_quality("Street.Fighter.2026.2160p.iMAX.AMZN.WEB-DL-4kHdHub.Com.mkv").as_deref(),
+            Some("2160p")
+        );
+        assert_eq!(
+            detect_quality("Girls.Like.Girls.2026.1440p.PCOK.WEB-DL-4kHdHub.Com.mkv").as_deref(),
+            Some("1440p")
+        );
+        assert_eq!(detect_quality("Something-4kHdHub.Com.mkv"), None);
+    }
+
+    #[test]
+    fn explicit_resolution_beats_marketing_words() {
+        use super::detect_quality;
+        assert_eq!(
+            detect_quality("The Odyssey (2026) IMAX Hybrid 1080p UHD BluRay x265").as_deref(),
+            Some("1080p")
+        );
+        assert_eq!(
+            detect_quality("The Odyssey (2026) IMAX 1080p DS4K BluRay 10bit HEVC").as_deref(),
+            Some("1080p")
+        );
+        // "DS4K" alone is a downscale, not a 4K file.
+        assert_eq!(detect_quality("Movie.DS4K.BluRay"), None);
+        assert_eq!(detect_quality("Movie.HDR.WEB-DL"), None);
     }
 }

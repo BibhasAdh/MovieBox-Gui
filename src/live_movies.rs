@@ -11,7 +11,7 @@
 //! The PRNG is hand-rolled on purpose: the output must never change across
 //! platforms or dependency upgrades, or clients would disagree.
 
-use crate::providers::models::ProviderKind;
+use crate::providers::models::{ProviderKind, Release};
 use serde::{Deserialize, Serialize};
 
 const DEFAULT_GAP_SECS: u64 = 120;
@@ -31,6 +31,10 @@ pub struct PoolMovie {
     pub runtime_secs: u64,
     #[serde(default)]
     pub poster_url: Option<String>,
+    /// The same movie's 4KHDHub page id, which carries the 1440p and 2160p
+    /// encodes. MovieBox tops out at 1080p. Absent when 4KHDHub has no match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fourk_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +132,80 @@ impl Pool {
     pub fn now_playing(&self, now: u64) -> Option<Slot> {
         self.upcoming(now, 1).into_iter().next()
     }
+}
+
+/// Biggest file worth streaming. Full remuxes run to 50-90 GB and cannot be
+/// streamed over a normal connection, so they are only chosen as a last resort.
+const MAX_STREAM_BYTES: u64 = 25 * 1024 * 1024 * 1024;
+
+fn is_dolby_vision(release: &Release) -> bool {
+    release
+        .filename
+        .to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|token| matches!(token, "dv" | "dovi" | "dolby"))
+}
+
+/// Extended, director's and similar cuts, whose runtime differs from the standard one.
+fn is_alternate_cut(release: &Release) -> bool {
+    release
+        .filename
+        .to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|token| {
+            matches!(
+                token,
+                "extended" | "unrated" | "uncut" | "director" | "directors" | "cut" | "redux"
+            )
+        })
+}
+
+/// The release to play for a scheduled movie: the highest resolution, then the
+/// biggest file (best bitrate) that is still streamable.
+///
+/// Every viewer applies the same rule to the same list, so they normally end up
+/// on the same file and therefore the same cut of the movie. Dolby Vision
+/// encodes are skipped when a plain one exists at that resolution, because mpv
+/// can render some DV profiles with wrong colours.
+pub fn best_release(releases: &[Release]) -> Option<&Release> {
+    ranked_releases(releases).into_iter().next()
+}
+
+/// Every release, best first, using the rule described on [`best_release`].
+/// Callers try them in order, so one dead mirror does not end playback.
+///
+/// Ranking, in order of importance:
+/// 1. the standard cut (the pool's runtime is the standard cut; a longer cut
+///    would play past the schedule),
+/// 2. the highest resolution,
+/// 3. not Dolby Vision,
+/// 4. a streamable size (under the cap), biggest first, since that is the best
+///    bitrate; oversized files come last, smallest first,
+/// 5. the filename, so the order never depends on how the list arrived.
+pub fn ranked_releases(releases: &[Release]) -> Vec<&Release> {
+    let size = |r: &Release| r.size_bytes.unwrap_or(0);
+    let mut ranked: Vec<&Release> = releases.iter().collect();
+    ranked.sort_by(|a, b| {
+        let key = |r: &Release| {
+            let oversized = size(r) > MAX_STREAM_BYTES;
+            (
+                is_alternate_cut(r),
+                std::cmp::Reverse(r.resolution_u64()),
+                is_dolby_vision(r),
+                oversized,
+                // Streamable files: biggest first. Oversized ones: smallest first.
+                if oversized {
+                    size(r) as i128
+                } else {
+                    -(size(r) as i128)
+                },
+            )
+        };
+        key(a)
+            .cmp(&key(b))
+            .then_with(|| a.filename.cmp(&b.filename))
+    });
+    ranked
 }
 
 const DEFAULT_POOL_URL: &str =
@@ -304,7 +382,97 @@ mod tests {
             year: None,
             runtime_secs,
             poster_url: None,
+            fourk_id: None,
         }
+    }
+
+    fn release(quality: &str, size_gb: f64, filename: &str) -> Release {
+        Release {
+            provider: ProviderKind::FourKHdHub,
+            quality: Some(quality.to_string()),
+            codec: None,
+            language: None,
+            size_bytes: Some((size_gb * 1024.0 * 1024.0 * 1024.0) as u64),
+            season: None,
+            episode: None,
+            filename: filename.to_string(),
+            mirrors: Vec::new(),
+            resource_id: None,
+        }
+    }
+
+    #[test]
+    fn best_release_takes_the_highest_resolution() {
+        let releases = [
+            release("1080p", 9.0, "a.1080p.mkv"),
+            release("2160p", 12.0, "a.2160p.mkv"),
+            release("720p", 2.0, "a.720p.mkv"),
+        ];
+        assert_eq!(best_release(&releases).unwrap().filename, "a.2160p.mkv");
+    }
+
+    #[test]
+    fn best_release_prefers_the_biggest_streamable_file() {
+        let releases = [
+            release("2160p", 9.0, "small.mkv"),
+            release("2160p", 17.0, "big.mkv"),
+            release("2160p", 90.0, "remux.mkv"),
+        ];
+        // The 90 GB remux is over the streaming cap.
+        assert_eq!(best_release(&releases).unwrap().filename, "big.mkv");
+    }
+
+    #[test]
+    fn best_release_takes_the_smallest_when_everything_is_huge() {
+        let releases = [
+            release("2160p", 90.0, "remux.mkv"),
+            release("2160p", 51.0, "bluray.mkv"),
+        ];
+        assert_eq!(best_release(&releases).unwrap().filename, "bluray.mkv");
+    }
+
+    #[test]
+    fn best_release_avoids_dolby_vision_when_it_can() {
+        let releases = [
+            release("2160p", 17.0, "Movie.2160p.DV.HDR.H.265.mkv"),
+            release("2160p", 11.0, "Movie.2160p.HDR.H.265.mkv"),
+        ];
+        assert_eq!(
+            best_release(&releases).unwrap().filename,
+            "Movie.2160p.HDR.H.265.mkv"
+        );
+        // But it still plays DV if that is all there is.
+        let only_dv = [release("2160p", 17.0, "Movie.2160p.DV.H.265.mkv")];
+        assert!(best_release(&only_dv).is_some());
+    }
+
+    #[test]
+    fn best_release_prefers_the_standard_cut() {
+        let releases = [
+            release("2160p", 20.0, "Avatar.2009.Extended.Cut.2160p.mkv"),
+            release("2160p", 18.0, "Avatar.2009.Directors.Cut.2160p.mkv"),
+            release("1080p", 9.0, "Avatar.2009.1080p.mkv"),
+        ];
+        // A 1080p standard cut beats a 2160p extended one: the schedule's
+        // runtime is the standard cut, so position would be wrong otherwise.
+        assert_eq!(best_release(&releases).unwrap().filename, "Avatar.2009.1080p.mkv");
+
+        // With no standard cut available it still plays the extended one.
+        let only_extended = [release("2160p", 20.0, "Avatar.2009.Extended.2160p.mkv")];
+        assert!(best_release(&only_extended).is_some());
+    }
+
+    #[test]
+    fn best_release_ignores_list_order() {
+        let mut releases = vec![
+            release("1080p", 5.0, "b.mkv"),
+            release("1080p", 5.0, "a.mkv"),
+            release("1080p", 5.0, "c.mkv"),
+        ];
+        let first = best_release(&releases).unwrap().filename.clone();
+        releases.reverse();
+        assert_eq!(best_release(&releases).unwrap().filename, first);
+        assert!(best_release(&[]).is_none());
     }
 
     fn pool() -> Pool {

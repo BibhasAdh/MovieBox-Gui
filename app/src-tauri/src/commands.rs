@@ -516,6 +516,8 @@ const LIVE_POOL_FRESH: std::time::Duration = std::time::Duration::from_secs(600)
 const LIVE_POOL_FRESH_OFFLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
 const LIVE_MIN_REMAINING_SECS: u64 = 60;
+/// How many of the best releases of one source to try before moving on.
+const LIVE_RELEASE_ATTEMPTS: usize = 3;
 
 static LIVE_POOL: std::sync::Mutex<Option<(std::time::Instant, live_movies::LoadedPool)>> =
     std::sync::Mutex::new(None);
@@ -590,13 +592,44 @@ pub async fn live_movies_prepare(state: State<'_, AppState>) -> Result<LiveStrea
         .ok_or("No movies are scheduled right now.")?;
     let movie = &slot.movie;
 
+    // 4KHDHub carries the 1440p/2160p encodes; MovieBox stops at 1080p. Try
+    // the better source first and fall back so a dead mirror never blocks playback.
+    let mut source = None;
+    if let Some(fourk_id) = movie.fourk_id.as_deref()
+        && state.service.fourk_client.is_some()
+    {
+        match live_source(&state.service, ProviderKind::FourKHdHub, fourk_id).await {
+            Ok(found) => source = Some(found),
+            Err(error) => log::warn!("live movie: 4KHDHub failed for {}: {error}", movie.title),
+        }
+    }
+    let source = match source {
+        Some(source) => source,
+        None => live_source(&state.service, movie.provider, &movie.id)
+            .await
+            .map_err(|error| format!("{} ({})", error, movie.title))?,
+    };
+
+    Ok(LiveStream {
+        source,
+        slot,
+        skew_secs: loaded.skew_secs,
+    })
+}
+
+/// Resolves the best release (see [`live_movies::best_release`]) of one title.
+async fn live_source(
+    service: &moviebox_tui::service::MovieBoxService,
+    provider: ProviderKind,
+    id: &str,
+) -> Result<PlaybackSource> {
     let addons = config::load_addons();
     let found = streams::episode_streams(
-        &state.service,
+        service,
         &addons,
         streams::StreamQuery {
-            provider: movie.provider,
-            subject_id: &movie.id,
+            provider,
+            subject_id: id,
             season: 0,
             episode: 0,
             is_series: false,
@@ -604,30 +637,34 @@ pub async fn live_movies_prepare(state: State<'_, AppState>) -> Result<LiveStrea
         },
     )
     .await
-    .map_err(|e| e.user_message(movie.provider))?;
-    let release = found
-        .releases
-        .first()
-        .ok_or_else(|| format!("No sources found for {}.", movie.title))?;
-
-    let sibling_ids = [movie.id.clone()];
-    let prepared = playback::prepare(
-        &state.service,
-        release,
-        &found.releases,
-        playback::EpisodeRef {
-            subject_id: &movie.id,
-            sibling_ids: &sibling_ids,
-            season: 0,
-            episode: 0,
-        },
-    )
-    .await
-    .map_err(|e| e.user_message(movie.provider))?;
-
-    Ok(LiveStream {
-        source: prepared.source,
-        slot,
-        skew_secs: loaded.skew_secs,
-    })
+    .map_err(|e| e.user_message(provider))?;
+    // Mirrors are flaky, and one release can fail while the next works, so try
+    // the best few in order before giving up on this source.
+    let sibling_ids = [id.to_string()];
+    let mut failure = "No sources found.".to_string();
+    for release in live_movies::ranked_releases(&found.releases)
+        .into_iter()
+        .take(LIVE_RELEASE_ATTEMPTS)
+    {
+        match playback::prepare(
+            service,
+            release,
+            &found.releases,
+            playback::EpisodeRef {
+                subject_id: id,
+                sibling_ids: &sibling_ids,
+                season: 0,
+                episode: 0,
+            },
+        )
+        .await
+        {
+            Ok(prepared) => return Ok(prepared.source),
+            Err(error) => {
+                log::warn!("live movie: {} failed: {error:?}", release.filename);
+                failure = error.user_message(provider);
+            }
+        }
+    }
+    Err(failure)
 }

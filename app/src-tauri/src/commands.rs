@@ -7,6 +7,7 @@ use moviebox_tui::engine::party::{self, Title};
 use moviebox_tui::engine::{catalog, downloads, playback, streams};
 use moviebox_tui::favorites::FavoriteItem;
 use moviebox_tui::history::WatchHistoryItem;
+use moviebox_tui::live_movies;
 use moviebox_tui::models::BrowseMetrics;
 use moviebox_tui::providers::addons::models::InstalledAddon;
 use moviebox_tui::providers::models::{
@@ -171,6 +172,12 @@ pub struct PlayRequest {
     season: usize,
     episode: usize,
     stream_filename: Option<String>,
+    /// Start this many seconds in, ignoring any saved resume position.
+    #[serde(default)]
+    start_seconds: Option<u64>,
+    /// Set when this is a scheduled showing that follows the shared clock.
+    #[serde(default)]
+    live: Option<player::Live>,
 }
 
 #[tauri::command]
@@ -250,6 +257,8 @@ pub async fn play(app: AppHandle, state: State<'_, AppState>, request: PlayReque
             history,
             subtitle,
             proxy,
+            start_seconds: request.start_seconds,
+            live: request.live,
         },
     )?;
     let previous = state
@@ -497,4 +506,128 @@ pub fn party_leave(state: State<'_, AppState>) {
 #[tauri::command]
 pub fn party_status(state: State<'_, AppState>) -> party::Status {
     state.party().status.clone()
+}
+
+// Live movies: a shared schedule that everyone follows on the wall clock.
+
+/// How long a downloaded pool is trusted before it is fetched again.
+const LIVE_POOL_FRESH: std::time::Duration = std::time::Duration::from_secs(600);
+/// A pool served from the offline copy is retried sooner.
+const LIVE_POOL_FRESH_OFFLINE: std::time::Duration = std::time::Duration::from_secs(60);
+
+const LIVE_MIN_REMAINING_SECS: u64 = 60;
+
+static LIVE_POOL: std::sync::Mutex<Option<(std::time::Instant, live_movies::LoadedPool)>> =
+    std::sync::Mutex::new(None);
+
+async fn live_pool() -> Result<live_movies::LoadedPool> {
+    {
+        let cached = LIVE_POOL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((fetched_at, loaded)) = cached.as_ref() {
+            let fresh = if loaded.from_cache {
+                LIVE_POOL_FRESH_OFFLINE
+            } else {
+                LIVE_POOL_FRESH
+            };
+            if fetched_at.elapsed() < fresh {
+                return Ok(loaded.clone());
+            }
+        }
+    }
+    let loaded = live_movies::load_pool().await?;
+    *LIVE_POOL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some((std::time::Instant::now(), loaded.clone()));
+    Ok(loaded)
+}
+
+#[derive(Serialize)]
+pub struct LiveSchedule {
+    /// Corrected unix time at the moment of the call.
+    now: u64,
+    /// Add this to the local clock to get the shared time.
+    skew_secs: i64,
+    /// True when the schedule came from the offline copy.
+    from_cache: bool,
+    slots: Vec<live_movies::Slot>,
+}
+
+#[tauri::command]
+pub async fn live_movies_schedule(count: usize) -> Result<LiveSchedule> {
+    let loaded = live_pool().await?;
+    let now = live_movies::corrected(live_movies::local_unix_now(), loaded.skew_secs);
+    Ok(LiveSchedule {
+        now,
+        skew_secs: loaded.skew_secs,
+        from_cache: loaded.from_cache,
+        slots: loaded.pool.upcoming(now, count.clamp(1, 20)),
+    })
+}
+
+#[derive(Serialize)]
+pub struct LiveStream {
+    source: PlaybackSource,
+    slot: live_movies::Slot,
+    skew_secs: i64,
+}
+
+/// Resolves a stream for the movie that is on air now (or next, during a gap).
+/// The URL is signed per session, so it is resolved here at play time and
+/// never stored in the schedule.
+#[tauri::command]
+pub async fn live_movies_prepare(state: State<'_, AppState>) -> Result<LiveStream> {
+    let loaded = live_pool().await?;
+    let now = live_movies::corrected(live_movies::local_unix_now(), loaded.skew_secs);
+    // Joining a movie with under a minute left is pointless: take the next one.
+    let slot = loaded
+        .pool
+        .upcoming(now, 2)
+        .into_iter()
+        .find(|slot| slot.end.saturating_sub(now) >= LIVE_MIN_REMAINING_SECS)
+        .ok_or("No movies are scheduled right now.")?;
+    let movie = &slot.movie;
+
+    let addons = config::load_addons();
+    let found = streams::episode_streams(
+        &state.service,
+        &addons,
+        streams::StreamQuery {
+            provider: movie.provider,
+            subject_id: &movie.id,
+            season: 0,
+            episode: 0,
+            is_series: false,
+            force_refresh: false,
+        },
+    )
+    .await
+    .map_err(|e| e.user_message(movie.provider))?;
+    let release = found
+        .releases
+        .first()
+        .ok_or_else(|| format!("No sources found for {}.", movie.title))?;
+
+    let sibling_ids = [movie.id.clone()];
+    let prepared = playback::prepare(
+        &state.service,
+        release,
+        &found.releases,
+        playback::EpisodeRef {
+            subject_id: &movie.id,
+            sibling_ids: &sibling_ids,
+            season: 0,
+            episode: 0,
+        },
+    )
+    .await
+    .map_err(|e| e.user_message(movie.provider))?;
+
+    Ok(LiveStream {
+        source: prepared.source,
+        slot,
+        skew_secs: loaded.skew_secs,
+    })
 }

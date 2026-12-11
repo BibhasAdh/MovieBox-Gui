@@ -3,9 +3,11 @@
   import { onMount } from "svelte";
   import { api } from "./lib/api";
   import Icon from "./lib/Icon.svelte";
+  import { clock, joinLive, sharedNow } from "./lib/live";
 
   interface Track { id: number; type: "video" | "audio" | "sub"; lang?: string; title?: string; selected: boolean }
   interface PlayerState {
+    live: { start: number; skew: number } | null;
     title: string;
     height: number;
     position: number;
@@ -42,6 +44,53 @@
     timer = setTimeout(() => (visible = false), 3000);
   }
 
+  // Scheduled showings follow the shared clock rather than a seek bar.
+  const live = $derived(player?.live ?? null);
+  // Seconds the viewer is behind the schedule. Negative means ahead of it.
+  const behind = $derived.by(() => {
+    if (!live || !player?.duration) return 0;
+    return sharedNow(live.skew) - live.start - player.position;
+  });
+  const atLive = $derived(Math.abs(behind) <= 10);
+  let caughtUp = "";
+  // The showing we already moved on from, so a late "ended" event cannot advance twice.
+  let advancedFrom = "";
+  let advanceError = $state("");
+
+  const goLive = () => {
+    if (!live || !player?.duration) return;
+    const target = sharedNow(live.skew) - live.start;
+    api.control("seek", Math.min(Math.max(0, target), Math.max(0, player.duration - 1)));
+    api.control("resume");
+  };
+
+  async function advance(from: string) {
+    if (advancedFrom === from) return;
+    advancedFrom = from;
+    advanceError = "";
+    try {
+      await joinLive();
+    } catch (e) {
+      advanceError = String(e);
+    }
+  }
+
+  function retry() {
+    advancedFrom = "";
+    advanceError = "";
+  }
+
+  $effect(() => {
+    if (!live || !player) return;
+    // Loading a stream takes a few seconds, so land on the right spot once it is open.
+    const showing = String(live.start);
+    if (caughtUp !== showing && player.duration > 0 && player.position > 0) {
+      caughtUp = showing;
+      if (Math.abs(behind) > 4) goLive();
+    }
+    if (player.ended) advance(showing);
+  });
+
   const percent = (value: number) => (player?.duration ? Math.min(100, (value / player.duration) * 100) : 0);
 
   const fullscreen = async () => window_.setFullscreen(!(await window_.isFullscreen()));
@@ -62,8 +111,8 @@
     if (event.target instanceof HTMLSelectElement) return;
     const actions: Record<string, () => unknown> = {
       " ": () => api.control("toggle_pause"),
-      ArrowLeft: () => api.control("seek_by", -10),
-      ArrowRight: () => api.control("seek_by", 10),
+      ArrowLeft: () => !live && api.control("seek_by", -10),
+      ArrowRight: () => !live && api.control("seek_by", 10),
       ArrowUp: () => api.control("volume", Math.min(130, (player?.volume ?? 100) + 5)),
       ArrowDown: () => api.control("volume", Math.max(0, (player?.volume ?? 100) - 5)),
       m: () => api.control("toggle_mute"),
@@ -93,7 +142,12 @@
     onclick={() => (menu ? (menu = null) : api.control("toggle_pause"))}
     ondblclick={fullscreen}
   >
-    {#if player?.error}
+    {#if advanceError}
+      <span class="badge error">
+        {advanceError}
+        <span role="button" tabindex="0" class="retry" onclick={(e) => { e.stopPropagation(); retry(); }} onkeydown={(e) => { if (e.key === "Enter") { e.stopPropagation(); retry(); } }}>Try again</span>
+      </span>
+    {:else if player?.error}
       <span class="badge error">{player.error}</span>
     {:else if !player || player.buffering || !player.duration}
       <span class="spinner" aria-label="Buffering"></span>
@@ -118,7 +172,7 @@
           max={player.duration || 1}
           step="any"
           value={player.position}
-          disabled={!player.duration}
+          disabled={!player.duration || !!live}
           style:--played="{percent(player.position)}%"
           style:--buffered="{percent(player.buffered)}%"
           onchange={(e) => api.control("seek", Number(e.currentTarget.value))}
@@ -129,12 +183,22 @@
         <button class="primary play" aria-label={player.paused || player.ended ? "Play" : "Pause"} onclick={() => api.control("toggle_pause")}>
           <Icon name={player.paused || player.ended ? "play" : "pause"} size={22} filled={player.paused || player.ended} />
         </button>
-        <button class="ghost icon skip" title="Back 10 seconds" aria-label="Back 10 seconds" onclick={() => api.control("seek_by", -10)}>
-          <Icon name="skipBack" size={28} /><small>10</small>
-        </button>
-        <button class="ghost icon skip" title="Forward 10 seconds" aria-label="Forward 10 seconds" onclick={() => api.control("seek_by", 10)}>
-          <Icon name="skipForward" size={28} /><small>10</small>
-        </button>
+        {#if live}
+          {#if atLive}
+            <span class="onair" title="You are watching live">LIVE</span>
+          {:else}
+            <button class="jump" onclick={goLive}>
+              {behind > 0 ? `${clock(behind)} behind` : `${clock(-behind)} ahead`} · Jump to live
+            </button>
+          {/if}
+        {:else}
+          <button class="ghost icon skip" title="Back 10 seconds" aria-label="Back 10 seconds" onclick={() => api.control("seek_by", -10)}>
+            <Icon name="skipBack" size={28} /><small>10</small>
+          </button>
+          <button class="ghost icon skip" title="Forward 10 seconds" aria-label="Forward 10 seconds" onclick={() => api.control("seek_by", 10)}>
+            <Icon name="skipForward" size={28} /><small>10</small>
+          </button>
+        {/if}
         <button class="ghost icon" title="Mute (M)" aria-label="Mute" onclick={() => api.control("toggle_mute")}>
           <Icon name={player.volume === 0 ? "muted" : "volume"} size={24} />
         </button>
@@ -214,6 +278,9 @@
   .skip { position: relative; }
   .skip small { position: absolute; top: 50%; left: 50%; translate: -50% -45%; font-size: 9px; font-weight: 800; }
   .volume { width: 90px; flex: none; }
+  .onair { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; padding: 5px 10px; border-radius: 999px; background: #e5484d; color: #fff; }
+  .jump { height: 36px; padding: 0 14px; font-weight: 700; border-radius: 999px; background: #e5484d; color: #fff; border: 0; white-space: nowrap; }
+  .retry { margin-left: 10px; text-decoration: underline; cursor: pointer; }
   .quality { font-size: 11px; font-weight: 800; padding: 3px 7px; border-radius: 4px; background: var(--star); color: #3a2c00; box-shadow: 0 0 14px #f5c51870; }
   .divider { width: 1px; height: 28px; background: var(--line); }
   .menu {

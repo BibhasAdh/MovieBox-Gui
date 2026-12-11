@@ -172,6 +172,8 @@ fn main() {
             commands::party_join,
             commands::party_leave,
             commands::party_status,
+            commands::live_movies_schedule,
+            commands::live_movies_prepare,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run the application");

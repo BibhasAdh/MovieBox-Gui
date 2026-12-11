@@ -4,6 +4,7 @@ pub mod download;
 pub mod engine;
 pub mod favorites;
 pub mod history;
+pub mod live_movies;
 pub mod logging;
 pub mod models;
 pub mod net;

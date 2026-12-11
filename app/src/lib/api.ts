@@ -81,6 +81,19 @@ export interface Party {
   left: boolean;
 }
 
+export interface PoolMovie {
+  provider: Provider;
+  id: string;
+  title: string;
+  year: number | null;
+  runtime_secs: number;
+  poster_url: string | null;
+}
+/** One scheduled showing. Times are unix seconds on the shared clock. */
+export interface LiveSlot { movie: PoolMovie; start: number; end: number }
+export interface LiveSchedule { now: number; skew_secs: number; from_cache: boolean; slots: LiveSlot[] }
+export interface LiveStream { source: Source; slot: LiveSlot; skew_secs: number }
+
 /** What the details page needs to open a title. */
 export interface Target { provider: Provider; id: string; season?: number; episode?: number; autoplay?: boolean }
 
@@ -121,6 +134,8 @@ export const api = {
     season: number;
     episode: number;
     stream_filename: string | null;
+    start_seconds?: number | null;
+    live?: { start: number; skew: number } | null;
   }) => invoke<void>("play", { request }),
   control: (action: string, value?: number) => invoke<void>("player_control", { action, value }),
   download: (args: {
@@ -151,4 +166,6 @@ export const api = {
   partyStatus: () => invoke<Party>("party_status"),
   partyJoin: (server: string, room: string, name: string) => invoke<void>("party_join", { server, room, name }),
   partyLeave: () => invoke<void>("party_leave"),
+  liveSchedule: (count: number) => invoke<LiveSchedule>("live_movies_schedule", { count }),
+  livePrepare: () => invoke<LiveStream>("live_movies_prepare"),
 };

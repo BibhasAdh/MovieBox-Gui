@@ -10,14 +10,24 @@ use moviebox_tui::engine::party::{Snapshot, Title};
 use moviebox_tui::history::WatchHistoryItem;
 use moviebox_tui::providers::models::PlaybackSource;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::mpv::{Event, Mpv};
 use crate::state::AppState;
 
+/// Marks a scheduled showing, so the player can follow the shared clock.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Live {
+    /// Shared unix time at which the movie started.
+    pub start: u64,
+    /// Add to the local clock to get the shared time.
+    pub skew: i64,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct PlayerState {
+    pub live: Option<Live>,
     pub title: String,
     pub position: f64,
     pub duration: f64,
@@ -92,6 +102,10 @@ pub struct Media {
     pub history: Option<WatchHistoryItem>,
     pub subtitle: Option<PathBuf>,
     pub proxy: Option<(String, Child)>,
+    /// Forced start position, for scheduled channels. Beats the history resume.
+    pub start_seconds: Option<u64>,
+    /// Set for a scheduled showing.
+    pub live: Option<Live>,
 }
 
 fn window_id(window: &tauri::WebviewWindow) -> Result<i64, String> {
@@ -109,19 +123,21 @@ pub fn start(
     window: &tauri::WebviewWindow,
     mut media: Media,
 ) -> Result<Session, String> {
-    let resume = media.history.as_ref().and_then(|item| {
-        let state = app.state::<AppState>();
-        let history = state.history();
-        history
-            .get_item(
-                &item.provider,
-                &item.subject_id,
-                item.season,
-                item.episode,
-                Some(&item.title),
-            )
-            .filter(|existing| existing.is_in_progress())
-            .map(|existing| existing.progress_seconds)
+    let resume = media.start_seconds.or_else(|| {
+        media.history.as_ref().and_then(|item| {
+            let state = app.state::<AppState>();
+            let history = state.history();
+            history
+                .get_item(
+                    &item.provider,
+                    &item.subject_id,
+                    item.season,
+                    item.episode,
+                    Some(&item.title),
+                )
+                .filter(|existing| existing.is_in_progress())
+                .map(|existing| existing.progress_seconds)
+        })
     });
 
     let url = media
@@ -214,6 +230,7 @@ fn run(app: &AppHandle, mpv: &Mpv, stop: &AtomicBool, media: &Media) {
         let number = |name: &str| mpv.get(name).and_then(|v| v.parse::<f64>().ok());
         let flag = |name: &str| mpv.get(name).as_deref() == Some("yes");
         let state = PlayerState {
+            live: media.live,
             title: media.title.clone(),
             position: number("time-pos").unwrap_or(0.0),
             duration: number("duration").unwrap_or(0.0),
